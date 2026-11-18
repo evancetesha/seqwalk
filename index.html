@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>seqwalk</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="top-bar">
+        <div class="top-left">
+          <span class="brand-wordmark">seqwalk</span>
+          <span class="top-sep" aria-hidden="true">/</span>
+          <select
+            id="sample-select"
+            class="sample-select"
+            aria-label="Select diagram"
+          ></select>
+          <div id="repo-pill" class="repo-pill" hidden>
+            <span class="repo-dot" aria-hidden="true"></span>
+            <span id="repo-pill-text" class="repo-pill-text"></span>
+            <button
+              type="button"
+              id="btn-refresh-repo"
+              class="icon-btn"
+              title="Re-read repo files & git diff"
+              aria-label="Refresh repo"
+            >
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M13.5 8a5.5 5.5 0 1 1-1.4-3.65" />
+                <path d="M13.5 2.5v2.75h-2.75" />
+              </svg>
+            </button>
+          </div>
+          <span class="diagram-title" id="diagram-subtitle"></span>
+        </div>
+
+        <div class="transport-bar" role="toolbar" aria-label="Playback controls">
+          <div class="segmented">
+            <button type="button" id="btn-start" class="seg-btn is-primary" title="Start walkthrough (Space)">
+              <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                <path d="M4.5 3.2 12.8 8l-8.3 4.8V3.2Z" />
+              </svg>
+              <span>Start</span>
+            </button>
+            <button type="button" id="btn-prev" class="seg-btn" title="Previous step (←)">
+              <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M10.5 3.5 6 8l4.5 4.5" />
+              </svg>
+              <span>Prev</span>
+            </button>
+            <button type="button" id="btn-next" class="seg-btn" title="Next step (→)">
+              <span>Next</span>
+              <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M5.5 3.5 10 8l-4.5 4.5" />
+              </svg>
+            </button>
+            <button type="button" id="btn-reset" class="seg-btn" title="Reset sequence (R)">
+              <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 8a5 5 0 1 0 1.4-3.5L3 6" />
+                <path d="M3 3v3h3" />
+              </svg>
+              <span>Reset</span>
+            </button>
+          </div>
+          <span id="step-counter" class="step-counter">Overview</span>
+        </div>
+
+        <div class="top-right">
+          <button
+            type="button"
+            id="btn-focus"
+            class="tool-btn is-on"
+            title="Dim inactive steps while stepping (F)"
+          >
+            Focus
+          </button>
+          <button
+            type="button"
+            id="btn-theme"
+            class="tool-btn"
+            title="Toggle dark / light theme (T)"
+          >
+            Light
+          </button>
+          <button
+            type="button"
+            id="btn-toggle-editor"
+            class="tool-btn"
+            aria-expanded="false"
+            title="Edit or paste Mermaid source"
+          >
+            Source
+          </button>
+        </div>
+      </header>
+
+      <section id="editor-drawer" class="editor-drawer" hidden>
+        <div class="editor-top">
+          <span class="editor-title">
+            Mermaid sequenceDiagram · supports <code>%% @code path:L1-L2</code> and <code>%% @code path#anchor</code> · ⌘/Ctrl + Enter to render
+          </span>
+          <div class="editor-actions">
+            <button type="button" id="btn-apply-source" class="btn btn-primary">
+              Render
+            </button>
+            <button type="button" id="btn-close-editor" class="btn">
+              Close
+            </button>
+          </div>
+        </div>
+        <textarea
+          id="source-editor"
+          class="editor-textarea"
+          spellcheck="false"
+          aria-label="Mermaid sequence diagram source"
+        ></textarea>
+        <div id="editor-diagnostics" class="editor-diagnostics"></div>
+      </section>
+
+      <div id="status-strip" class="status-strip" aria-live="polite">
+        <div class="status-main" id="narration-content"></div>
+        <div id="choice-buttons" class="choice-buttons" hidden></div>
+        <div class="status-actions">
+          <button
+            type="button"
+            id="btn-status-code"
+            class="status-link-btn"
+            hidden
+            title="Open linked code in sidebar (C)"
+          ></button>
+          <button
+            type="button"
+            id="btn-replay"
+            class="tool-btn btn-compact"
+            hidden
+            title="Replay step animation"
+          >
+            Replay
+          </button>
+        </div>
+      </div>
+
+      <main class="workspace">
+        <section class="diagram-panel" aria-label="Sequence diagram">
+          <div id="diagram-stage" class="diagram-scroll"></div>
+        </section>
+
+        <aside class="sidebar-panel" aria-label="Inspector sidebar">
+          <div class="sidebar-header">
+            <div class="sidebar-tabs" role="tablist" aria-label="Sidebar view">
+              <button
+                type="button"
+                id="tab-tree"
+                class="sidebar-tab is-active"
+                role="tab"
+                aria-selected="true"
+                aria-controls="panel-tree"
+              >
+                Logic Tree
+              </button>
+              <button
+                type="button"
+                id="tab-code"
+                class="sidebar-tab"
+                role="tab"
+                aria-selected="false"
+                aria-controls="panel-code"
+                title="Switch to Code view (C)"
+              >
+                <span>Code</span>
+                <span id="code-tab-badge" class="tab-badge" hidden></span>
+              </button>
+            </div>
+
+            <label id="tree-show-all-wrap" class="tree-toggle">
+              <input type="checkbox" id="chk-full-tree" />
+              Show all
+            </label>
+          </div>
+
+          <div id="panel-tree" class="sidebar-pane" role="tabpanel" aria-labelledby="tab-tree">
+            <div id="tree-breadcrumbs" class="tree-breadcrumbs" hidden></div>
+            <div id="tree-stage" class="tree-scroll"></div>
+          </div>
+
+          <div id="panel-code" class="sidebar-pane" role="tabpanel" aria-labelledby="tab-code" hidden>
+            <div id="code-stage" class="code-stage"></div>
+          </div>
+        </aside>
+      </main>
+    </div>
+
+    <script defer src="js/parser.js"></script>
+    <script defer src="js/engine.js"></script>
+    <script defer src="js/repo-client.js"></script>
+    <script defer src="js/renderer.js"></script>
+    <script defer src="js/tree.js"></script>
+    <script defer src="js/code-view.js"></script>
+    <script defer src="js/app.js"></script>
+  </body>
+</html>
