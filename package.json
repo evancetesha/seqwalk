@@ -1,0 +1,43 @@
+{
+  "name": "seqwalk",
+  "version": "1.0.0",
+  "description": "Interactive Mermaid sequence diagram player with branching logic tree and live repo code/diff walkthroughs",
+  "bin": {
+    "seqwalk": "./server.js"
+  },
+  "main": "./server.js",
+  "files": [
+    "server.js",
+    "index.html",
+    "styles.css",
+    "js/",
+    "examples/",
+    "README.md",
+    "AGENT_PROMPT.md",
+    "LICENSE",
+    "skill/"
+  ],
+  "scripts": {
+    "start": "node ./server.js --open",
+    "test": "node --test tests/*.test.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "keywords": [
+    "mermaid",
+    "sequence-diagram",
+    "code-review",
+    "pr-walkthrough",
+    "git-diff"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/evancetesha/seqwalk.git"
+  },
+  "homepage": "https://github.com/evancetesha/seqwalk#readme",
+  "bugs": {
+    "url": "https://github.com/evancetesha/seqwalk/issues"
+  },
+  "license": "MIT"
+}

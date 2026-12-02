@@ -1,0 +1,34 @@
+sequenceDiagram
+    actor Dev
+    %% @code js/app.js#init
+    participant UI as Player UI
+    %% @code js/parser.js#parseSequenceDiagram
+    participant Parser as Mermaid Parser
+    %% @code js/engine.js#createEngine
+    participant Engine as Step Engine
+    %% @code server.js#createAppServer
+    participant Bridge as Live Repo Server
+
+    %% @code js/app.js#loadSource
+    Dev->>UI: Select diagram or edit Source
+    %% @code js/parser.js#parseSequenceDiagram
+    %% @code js/parser.js#parseCodeAnnotation (annotations)
+    UI->>Parser: Parse sequenceDiagram + %% @code comments
+    Parser-->>UI: AST + deduplicated allCodeLinks
+
+    %% @code js/repo-client.js#inspectLinks (client)
+    %% @code server.js#inspectLink (server)
+    alt Live repo server connected
+        UI->>Bridge: POST /api/inspect (all @code links)
+        %% @code server.js#getGitContext (git diff)
+        %% @code server.js#resolveAnchor (anchors)
+        Bridge-->>UI: Resolved lines + git diff status + VS Code links
+    else Standalone file:// mode
+        UI-->>Dev: Render diagram with manual @diff hints
+    end
+
+    %% @code js/engine.js#next (state machine)
+    %% @code js/renderer.js#playStepAnimation (SVG animation)
+    Dev->>Engine: Step Next or pick alt branch
+    %% @code js/code-view.js#loadAndRenderLink
+    Engine-->>UI: Animate arrow + sync Logic Tree & Code tab
