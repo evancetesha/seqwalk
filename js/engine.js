@@ -381,8 +381,12 @@
       }
       if (state.phase === "awaiting_choice" && pendingOptions.length > 0) {
         const branchLinks = [];
+        const seenKeys = new Set();
         for (const opt of pendingOptions) {
           for (const link of opt.codeLinks || []) {
+            const key = link.key || `${link.file}:${link.startLine || ""}-${link.endLine || ""}:${link.anchor || ""}`;
+            if (seenKeys.has(key)) continue;
+            seenKeys.add(key);
             branchLinks.push({
               ...link,
               label: link.label || opt.label,

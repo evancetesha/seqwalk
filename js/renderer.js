@@ -94,7 +94,25 @@
     );
   }
 
-  function computeLayout(ast) {
+  function countStepsInNodes(nodes) {
+    let count = 0;
+    for (const node of nodes || []) {
+      if (node.type === "message" || node.type === "note") {
+        count += 1;
+      } else if (node.type === "alt") {
+        for (const b of node.branches || []) count += countStepsInNodes(b.nodes);
+      } else if (node.type === "opt" || node.type === "loop") {
+        count += countStepsInNodes(node.nodes);
+      }
+    }
+    return count;
+  }
+
+  function computeLayout(ast, layoutOptions) {
+    const collapsedBranches =
+      layoutOptions && layoutOptions.collapsedBranches instanceof Set
+        ? layoutOptions.collapsedBranches
+        : null;
     const participants = ast.participants;
     const colIndexById = new Map();
     participants.forEach((p, i) => colIndexById.set(p.id, i));
@@ -111,8 +129,8 @@
       );
       const width =
         p.kind === "actor"
-          ? Math.max(88, Math.min(156, Math.ceil(maxLineW + 24)))
-          : Math.max(114, Math.min(180, Math.ceil(maxLineW + 28)));
+          ? Math.max(88, Math.min(220, Math.ceil(maxLineW + 24)))
+          : Math.max(114, Math.min(240, Math.ceil(maxLineW + 28)));
       const height = p.kind === "actor" ? 66 : Math.max(46, lines.length * 17 + 20);
       return { participant: p, lines, width, height };
     });
@@ -326,6 +344,28 @@
           node.branches.forEach((branch, idx) => {
             const sectionTop = idx === 0 ? frameTop : cursorY + 4;
             const headerY = sectionTop + 6;
+            const branchKey = `${node.id}::${branch.id}`;
+            const isCollapsed = !!(collapsedBranches && collapsedBranches.has(branchKey));
+
+            if (isCollapsed) {
+              const sectionBottom = sectionTop + 34;
+              cursorY = sectionBottom;
+              sections.push({
+                branchId: branch.id,
+                branch,
+                label: branch.label,
+                badge: idx === 0 ? "ALT" : "ELSE",
+                index: idx + 1,
+                y: sectionTop,
+                headerY,
+                height: sectionBottom - sectionTop,
+                isEmpty: false,
+                isCollapsed: true,
+                hiddenStepCount: countStepsInNodes(branch.nodes),
+              });
+              return;
+            }
+
             cursorY = sectionTop + 42;
 
             const bodyStartY = cursorY;
@@ -351,6 +391,8 @@
               headerY,
               height: sectionBottom - sectionTop,
               isEmpty: branch.nodes.length === 0,
+              isCollapsed: false,
+              hiddenStepCount: 0,
             });
           });
 
@@ -388,19 +430,30 @@
           }
 
           const frameTop = cursorY + 4;
-          cursorY = frameTop + 42;
-          const bodyStartY = cursorY;
+          const optCollapsed =
+            node.type === "opt" &&
+            !!(collapsedBranches && collapsedBranches.has(`${node.id}::__opt_enter__`));
 
-          if (node.nodes.length === 0) {
-            cursorY += 30;
+          let frameBottom;
+          if (optCollapsed) {
+            frameBottom = frameTop + 34;
+            cursorY = frameBottom;
           } else {
-            layoutList(node.nodes, depth + 1, {
-              decisionId: node.type === "opt" ? node.id : context && context.decisionId,
-              branchId: node.type === "opt" ? "__opt_enter__" : context && context.branchId,
-            });
+            cursorY = frameTop + 42;
+            const bodyStartY = cursorY;
+
+            if (node.nodes.length === 0) {
+              cursorY += 30;
+            } else {
+              layoutList(node.nodes, depth + 1, {
+                decisionId: node.type === "opt" ? node.id : context && context.decisionId,
+                branchId: node.type === "opt" ? "__opt_enter__" : context && context.branchId,
+              });
+            }
+
+            frameBottom = Math.max(bodyStartY + 24, cursorY + 6);
           }
 
-          const frameBottom = Math.max(bodyStartY + 24, cursorY + 6);
           frames.push({
             node,
             kind: node.type,
@@ -419,7 +472,9 @@
                 y: frameTop,
                 headerY: frameTop + 6,
                 height: frameBottom - frameTop,
-                isEmpty: node.nodes.length === 0,
+                isEmpty: !optCollapsed && node.nodes.length === 0,
+                isCollapsed: optCollapsed,
+                hiddenStepCount: optCollapsed ? countStepsInNodes(node.nodes) : 0,
               },
             ],
             context,
@@ -466,6 +521,7 @@
       height: Math.ceil(totalHeight),
       lifelineStartY,
       lifelineEndY,
+      bottomActorY,
       topActorAreaHeight,
       actors: actorLayouts,
       actorById: new Map(actorLayouts.map((a) => [a.participant.id, a])),
@@ -755,16 +811,82 @@
   }
 
   function createRenderer(containerEl, callbacks) {
+    let currentAst = null;
     let currentLayout = null;
     let svgRoot = null;
+    let topActorsLayer = null;
     let animFrameId = null;
     let lastAnimatedStepId = null;
+    let lastCollapseSig = "";
 
     function cancelAnimation() {
       if (animFrameId !== null) {
         cancelAnimationFrame(animFrameId);
         animFrameId = null;
       }
+    }
+
+    function syncStickyActors() {
+      if (!svgRoot || !currentLayout || !topActorsLayer) return;
+      const rect = svgRoot.getBoundingClientRect();
+      if (!rect || rect.height <= 0) return;
+
+      const scaleY = currentLayout.height / rect.height;
+      const containerRect = containerEl.getBoundingClientRect();
+      const scrolledPastTopPx = Math.max(0, containerRect.top - rect.top);
+      const maxOffset = Math.max(
+        0,
+        currentLayout.bottomActorY - currentLayout.lifelineStartY - 16
+      );
+      const offsetY = Math.min(scrolledPastTopPx * scaleY, maxOffset);
+
+      if (offsetY > 2) {
+        topActorsLayer.setAttribute("transform", `translate(0, ${offsetY.toFixed(1)})`);
+        topActorsLayer.classList.add("is-sticky");
+      } else {
+        topActorsLayer.removeAttribute("transform");
+        topActorsLayer.classList.remove("is-sticky");
+      }
+    }
+
+    const onContainerScroll = () => syncStickyActors();
+    if (containerEl && typeof containerEl.addEventListener === "function") {
+      containerEl.addEventListener("scroll", onContainerScroll, { passive: true });
+    }
+    if (typeof window !== "undefined" && window.addEventListener) {
+      window.addEventListener("resize", onContainerScroll, { passive: true });
+    }
+
+    function collectCollapsedBranches(ast, vm, focusMode) {
+      const collapsed = new Set();
+      if (!ast || !vm || !focusMode || vm.phase === "idle") return collapsed;
+      const choices = vm.choices || {};
+
+      function walk(nodes) {
+        for (const node of nodes || []) {
+          if (node.type === "alt") {
+            const chosen = choices[node.id];
+            for (const branch of node.branches || []) {
+              if (chosen && chosen !== branch.id) {
+                collapsed.add(`${node.id}::${branch.id}`);
+              } else {
+                walk(branch.nodes);
+              }
+            }
+          } else if (node.type === "opt") {
+            if (choices[node.id] === "__opt_skip__") {
+              collapsed.add(`${node.id}::__opt_enter__`);
+            } else {
+              walk(node.nodes);
+            }
+          } else if (node.type === "loop") {
+            walk(node.nodes);
+          }
+        }
+      }
+
+      walk(ast.nodes);
+      return collapsed;
     }
 
     function markerIdFor(msg, variant) {
@@ -774,12 +896,23 @@
       return `url(#arrow-${variant})`;
     }
 
-    function render(ast) {
+    function render(ast, renderOptions) {
       cancelAnimation();
-      lastAnimatedStepId = null;
-      containerEl.innerHTML = "";
+      const preserveScroll = !!(renderOptions && renderOptions.preserveScroll);
+      const collapsedBranches =
+        renderOptions && renderOptions.collapsedBranches instanceof Set
+          ? renderOptions.collapsedBranches
+          : new Set();
 
-      const layout = computeLayout(ast);
+      currentAst = ast;
+      lastAnimatedStepId = null;
+      lastCollapseSig = Array.from(collapsedBranches).sort().join("|");
+      containerEl.innerHTML = "";
+      if (!preserveScroll && containerEl) {
+        containerEl.scrollTop = 0;
+      }
+
+      const layout = computeLayout(ast, { collapsedBranches });
       currentLayout = layout;
 
       const minReadableW = Math.min(layout.width, 720);
@@ -824,7 +957,9 @@
 
         frame.sections.forEach((sec, idx) => {
           const secGroup = svgEl("g", {
-            class: "svg-branch-section",
+            class: sec.isCollapsed
+              ? "svg-branch-section is-collapsed"
+              : "svg-branch-section",
             "data-decision-id": frame.node.id,
             "data-branch-id": sec.branchId || "",
           });
@@ -987,7 +1122,23 @@
             secGroup.appendChild(codeBadge);
           }
 
-          if (sec.isEmpty) {
+          if (sec.isCollapsed) {
+            const countText =
+              frame.kind === "opt"
+                ? "skipped"
+                : `${sec.hiddenStepCount} ${sec.hiddenStepCount === 1 ? "step" : "steps"} collapsed`;
+            const hint = svgEl(
+              "text",
+              {
+                class: "branch-collapsed-hint",
+                x: frame.x + frame.width - 12,
+                y: sec.headerY + 15,
+                "text-anchor": "end",
+              },
+              countText
+            );
+            secGroup.appendChild(hint);
+          } else if (sec.isEmpty) {
             secGroup.appendChild(
               svgEl(
                 "text",
@@ -1149,20 +1300,46 @@
       }
       svg.appendChild(messagesLayer);
 
-      // Layer 6: Top & Bottom Actors
-      const actorsLayer = svgEl("g", { class: "layer-actors" });
+      // Layer 6: Bottom Actors
+      const bottomActorsLayer = svgEl("g", { class: "layer-actors layer-actors-bottom" });
       layout.actors.forEach((actor) => {
-        actorsLayer.appendChild(renderActorUnit(actor, actor.topY, "top", callbacks));
-        actorsLayer.appendChild(renderActorUnit(actor, actor.bottomY, "bottom", callbacks));
+        bottomActorsLayer.appendChild(renderActorUnit(actor, actor.bottomY, "bottom", callbacks));
       });
-      svg.appendChild(actorsLayer);
+      svg.appendChild(bottomActorsLayer);
 
       // Layer 7: Active step animation overlay
       const animLayer = svgEl("g", { class: "layer-animation" });
       svg.appendChild(animLayer);
 
+      // Layer 8: Sticky Top Actors (renders above scrolled content)
+      const topLayer = svgEl("g", { class: "layer-actors layer-actors-top" });
+      topLayer.appendChild(
+        svgEl("rect", {
+          class: "sticky-actor-backdrop",
+          x: 0,
+          y: 0,
+          width: layout.width,
+          height: layout.lifelineStartY - 4,
+        })
+      );
+      topLayer.appendChild(
+        svgEl("line", {
+          class: "sticky-actor-divider",
+          x1: 0,
+          y1: layout.lifelineStartY - 4,
+          x2: layout.width,
+          y2: layout.lifelineStartY - 4,
+        })
+      );
+      layout.actors.forEach((actor) => {
+        topLayer.appendChild(renderActorUnit(actor, actor.topY, "top", callbacks));
+      });
+      svg.appendChild(topLayer);
+
+      topActorsLayer = topLayer;
       svgRoot = svg;
       containerEl.appendChild(svg);
+      syncStickyActors();
     }
 
     function playStepAnimation(msgLayout, activeKind) {
@@ -1278,6 +1455,17 @@
       if (!svgRoot || !currentLayout) return;
       const focusMode = options && options.focusMode !== undefined ? options.focusMode : true;
       const inspectMap = options && options.inspectMap ? options.inspectMap : null;
+
+      if (currentAst) {
+        const collapsedBranches = collectCollapsedBranches(currentAst, vm, focusMode);
+        const collapseSig = Array.from(collapsedBranches).sort().join("|");
+        if (collapseSig !== lastCollapseSig) {
+          render(currentAst, { collapsedBranches, preserveScroll: true });
+          if (containerEl && containerEl.scrollHeight <= containerEl.clientHeight + 40) {
+            containerEl.scrollTop = 0;
+          }
+        }
+      }
       const resolveDiff =
         global.SeqPlayer && global.SeqPlayer.resolveElementDiffStatus
           ? global.SeqPlayer.resolveElementDiffStatus
@@ -1492,11 +1680,33 @@
           );
         }
       }
+      syncStickyActors();
     }
 
     function scrollTargetIntoView(el) {
-      if (!el || typeof el.scrollIntoView !== "function") return;
-      el.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
+      if (!el || !containerEl || !svgRoot || !currentLayout) return;
+      const containerRect = containerEl.getBoundingClientRect();
+      const elRect = el.getBoundingClientRect();
+      const svgRect = svgRoot.getBoundingClientRect();
+      const scaleY = svgRect.height > 0 ? svgRect.height / currentLayout.height : 1;
+      const stickyClearance = (currentLayout.lifelineStartY - 4) * scaleY + 14;
+      const safeTop = containerRect.top + stickyClearance;
+      const safeBottom = containerRect.bottom - 24;
+
+      if (elRect.top < safeTop) {
+        containerEl.scrollTo({
+          top: Math.max(0, containerEl.scrollTop + (elRect.top - safeTop)),
+          behavior: "smooth",
+        });
+      } else if (elRect.bottom > safeBottom) {
+        const desired = containerEl.scrollTop + (elRect.bottom - safeBottom);
+        const maxWithoutHidingTop = containerEl.scrollTop + (elRect.top - safeTop);
+        containerEl.scrollTo({
+          top: Math.max(0, Math.min(desired, maxWithoutHidingTop)),
+          behavior: "smooth",
+        });
+      }
+      syncStickyActors();
     }
 
     function replayAnimation(vm) {
@@ -1510,12 +1720,22 @@
       }
     }
 
+    function destroy() {
+      cancelAnimation();
+      if (containerEl && typeof containerEl.removeEventListener === "function") {
+        containerEl.removeEventListener("scroll", onContainerScroll);
+      }
+      if (typeof window !== "undefined" && window.removeEventListener) {
+        window.removeEventListener("resize", onContainerScroll);
+      }
+    }
+
     return {
       render,
       updateState,
       replayAnimation,
       getLayout: () => currentLayout,
-      destroy: cancelAnimation,
+      destroy,
     };
   }
 

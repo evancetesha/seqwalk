@@ -964,6 +964,45 @@ body {
   fill: var(--untaken-ink);
 }
 
+.branch-collapsed-hint {
+  font-size: 11px;
+  font-weight: 500;
+  fill: var(--untaken-ink);
+  pointer-events: none;
+}
+
+.svg-branch-section.is-collapsed .branch-bg {
+  fill: var(--svg-branch-untaken-bg);
+}
+
+.svg-branch-section.is-collapsed:hover .branch-pill-bg {
+  stroke: var(--border-strong);
+}
+
+/* Sticky top actors */
+.sticky-actor-backdrop {
+  fill: var(--bg);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.14s ease;
+}
+
+.sticky-actor-divider {
+  stroke: var(--border);
+  stroke-width: 1;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.14s ease;
+}
+
+.layer-actors-top.is-sticky .sticky-actor-backdrop {
+  opacity: 0.96;
+}
+
+.layer-actors-top.is-sticky .sticky-actor-divider {
+  opacity: 1;
+}
+
 /* Messages & Notes */
 .svg-message,
 .svg-note {

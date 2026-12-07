@@ -155,6 +155,38 @@ test("layout accounts for code badges without overlapping actors or frames", () 
   }
 });
 
+test("layout collapses unchosen alt branches while preserving actor columns", () => {
+  const src = `sequenceDiagram
+    actor Dev
+    participant A
+    participant B
+
+    alt Path one
+        Dev->>A: step 1
+        A->>B: step 2
+        B-->>A: step 3
+        A-->>Dev: step 4
+    else Path two
+        Dev->>B: direct step
+    end`;
+  const parsed = parseSequenceDiagram(src);
+  assert.equal(parsed.errors.length, 0);
+  const altNode = parsed.ast.nodes[0];
+  const full = computeLayout(parsed.ast);
+  const collapsed = computeLayout(parsed.ast, {
+    collapsedBranches: new Set([`${altNode.id}::${altNode.branches[0].id}`]),
+  });
+
+  assert.ok(collapsed.height < full.height - 100);
+  assert.deepEqual(
+    collapsed.actors.map((a) => a.cx),
+    full.actors.map((a) => a.cx)
+  );
+  assert.equal(collapsed.frames[0].sections[0].isCollapsed, true);
+  assert.equal(collapsed.frames[0].sections[0].hiddenStepCount, 4);
+  assert.equal(collapsed.frames[0].sections[1].isCollapsed, false);
+});
+
 test("supports opt enter and skip cleanly", () => {
   const src = `sequenceDiagram
     A->>B: start

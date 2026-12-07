@@ -4,6 +4,10 @@
 
 Zero runtime dependencies · Local-only (`127.0.0.1`) · Node.js `>= 18` · MIT
 
+![seqwalk walkthrough demo](./docs/demo.gif)
+
+*Walking `examples/player-architecture.mmd` against `seqwalk`'s own codebase: stepping through `alt` branches (unchosen branches collapse cleanly), synced Logic Tree, live File & `git diff` inspection, and Dark / Light themes.*
+
 ---
 
 ## Why `seqwalk`?

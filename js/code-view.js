@@ -387,6 +387,9 @@
         const diffBox = el("div", "code-scroll-box");
         const table = el("table", "code-table is-diff");
         const tbody = document.createElement("tbody");
+        let firstDiffTargetRow = null;
+        const targetStart = data.resolvedStart || null;
+        const targetEnd = data.resolvedEnd || targetStart;
 
         for (const dl of data.diffLines) {
           const tr = el("tr", `diff-line diff-line-${dl.type}`);
@@ -395,6 +398,16 @@
             td.colSpan = 4;
             tr.appendChild(td);
           } else {
+            const lineNum = dl.newLine !== null ? dl.newLine : dl.oldLine;
+            if (
+              !firstDiffTargetRow &&
+              targetStart !== null &&
+              lineNum !== null &&
+              lineNum >= targetStart &&
+              lineNum <= targetEnd
+            ) {
+              firstDiffTargetRow = tr;
+            }
             tr.appendChild(
               el("td", "code-ln", dl.oldLine !== null ? String(dl.oldLine) : "")
             );
@@ -413,6 +426,12 @@
         table.appendChild(tbody);
         diffBox.appendChild(table);
         wrapper.appendChild(diffBox);
+
+        if (firstDiffTargetRow && typeof firstDiffTargetRow.scrollIntoView === "function") {
+          requestAnimationFrame(() => {
+            firstDiffTargetRow.scrollIntoView({ block: "center", inline: "nearest" });
+          });
+        }
       } else if (data.exists && Array.isArray(data.lines)) {
         if (!showFullFile && data.viewStart > 1) {
           const expandTop = el("div", "code-expand-row");
