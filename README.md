@@ -93,4 +93,5 @@ seqwalk [options]
 
 - **Local & read-only:** binds strictly to `127.0.0.1`, canonicalizes paths with `fs.realpathSync`, serves only allowlisted UI assets, and blocks sensitive files (`.env*`, `*.key`, `*.pem`, `id_rsa*`, `.npmrc`, `credentials*`, `.git/*`) with `403`.
 - **Tests:** `npm test` (Node built-in test runner, zero dependencies).
+- **Roadmap:** See [ROADMAP.md](./ROADMAP.md) for planned improvements.
 - **License:** [MIT](./LICENSE)
